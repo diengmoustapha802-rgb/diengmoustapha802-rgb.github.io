@@ -41,18 +41,21 @@ async function photo(u) {
   return { url, mini: ok ? mini : "" };
 }
 
+const debut = new Date().toISOString();
+let total = 0, depuis = "";
 async function gerant() {
   const out = []; let jeton = "";
   do {
     const j = await getJSON(BASE + "?pageSize=20" + (jeton ? "&pageToken=" + encodeURIComponent(jeton) : ""));
     for (const d of j.documents || []) {
+      total++; if (d.updateTime > depuis && d.updateTime < debut) depuis = d.updateTime;
       const x = Object.fromEntries(Object.entries(d.fields || {}).map(([k, v]) => [k, fv(v)]));
       if (x.masque) continue; // un produit masqué n'est jamais publié
       const ph = [];
       for (const u of [x.image, ...(Array.isArray(x.autresImages) ? x.autresImages : [])].filter(Boolean)) ph.push(await photo(u));
       const bons = ph.filter(p => p.url);
       out.push({
-        id: d.name.split("/").pop(), u: d.updateTime, b: x.marque || "", n: x.nom || "", p: +x.prix || 0, o: +x.ancienPrix || 0,
+        id: d.name.split("/").pop(), u: d.updateTime, t: d.createTime, b: x.marque || "", n: x.nom || "", p: +x.prix || 0, o: +x.ancienPrix || 0,
         c: x.categories || [], v: !!x.vedette, img: bons[0]?.url || "", imgs: bons.map(p => p.url), sz: bons.filter(p => p.mini).map(p => [p.url, p.mini, p.url]),
         d: x.description || "", r: x.etat === "reconditionne", col: Array.isArray(x.couleurs) ? x.couleurs : [], h: false
       });
@@ -60,6 +63,21 @@ async function gerant() {
     jeton = j.nextPageToken || "";
   } while (jeton);
   return out;
+}
+
+// Les deux requêtes rapides utilisées par la boutique sont-elles autorisées par la base ?
+async function testRapide() {
+  const poste = async (a, corps) => {
+    const r = await fetch(BASE.replace(/\/produits$/, ":" + a), { method: "POST", body: JSON.stringify(corps) });
+    if (!r.ok) throw new Error(a + " HTTP " + r.status); return r.json();
+  };
+  const from = [{ collectionId: "produits" }];
+  try {
+    const l = await poste("runQuery", { structuredQuery: { from, select: { fields: [{ fieldPath: "nom" }] }, where: { fieldFilter: { field: { fieldPath: "maj" }, op: "GREATER_THAN", value: { timestampValue: depuis } } } } });
+    const n = await poste("runAggregationQuery", { structuredAggregationQuery: { structuredQuery: { from }, aggregations: [{ alias: "n", count: {} }] } });
+    console.log("Vérification rapide possible :", l.filter(x => x.document).length, "changement(s),", n[0].result.aggregateFields.n.integerValue, "produits");
+    return Number.isFinite(+n[0].result.aggregateFields.n.integerValue);
+  } catch (e) { console.warn("Vérification rapide impossible :", e.message); return false; }
 }
 
 // Catalogue Infinitech : seulement les champs utiles ; le site les met en forme lui-même (deWoo)
@@ -83,6 +101,6 @@ if (a.status === "rejected" || !a.value.length) { console.error("Espace gérant 
 if (b.status === "rejected") console.warn("Infinitech indisponible, on garde la liste précédente :", b.reason.message);
 const woo = b.status === "fulfilled" && b.value.length ? b.value : avant.woo || [];
 a.value.sort((x, y) => x.id < y.id ? -1 : 1);
-fs.writeFileSync(SORTIE, JSON.stringify({ mine: a.value, woo }));
+fs.writeFileSync(SORTIE, JSON.stringify({ depuis, total, rapide: await testRapide(), mine: a.value, woo }));
 for (const f of fs.readdirSync(DOSSIER)) if (!utiles.has(`${DOSSIER}/${f}`)) fs.unlinkSync(`${DOSSIER}/${f}`);
 console.log(`${a.value.length} produits gérant, ${woo.length} produits Infinitech, ${utiles.size} fichiers photo, liste de ${Math.round(fs.statSync(SORTIE).size / 1024)} Ko`);

@@ -284,6 +284,7 @@ section.block{padding-block:44px}
 .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:10px;min-width:0}
 .alt .card{background:var(--surface)}
+#gTous .card,#gVedette .card{content-visibility:auto;contain-intrinsic-size:auto 380px}
 .pic{aspect-ratio:4/3;max-width:100%;border-radius:10px;background:linear-gradient(160deg,var(--bg),var(--line));display:grid;place-items:center;position:relative}
 .alt .pic{background:linear-gradient(160deg,var(--surface),var(--line))}
 .pic svg{width:62%}
@@ -674,11 +675,15 @@ document.addEventListener('click',function(e){var a=e.target.closest&&e.target.c
       <select id="tsort" aria-label="Trier"><option value="">Trier : recommandés</option><option value="asc">Prix croissant</option><option value="desc">Prix décroissant</option><option value="promo">Meilleures réductions</option></select>
     </div>
     <div class="grid" id="gVedette"></div>
-    <div class="more" id="moreWrap" hidden><button class="see" id="moreBtn">Afficher plus de produits</button></div>
     <div class="more" id="seeAllWrap"><button class="see" data-shop>Voir toute la boutique</button></div>
   </div></section>
 
   <div id="rayons"></div>
+
+  <section class="block" id="tous" hidden><div class="wrap">
+    <div class="head"><div><div class="eyebrow">Toute la boutique</div><h2 id="tousTitre">Tous nos produits</h2></div></div>
+    <div class="grid" id="gTous"></div>
+  </div></section>
 
   <section class="block" id="faq"><div class="wrap faq">
     <div class="head"><div><div class="eyebrow">Besoin d'aide ?</div><h2>Questions fréquentes</h2></div></div>
@@ -910,27 +915,33 @@ $("rayons").innerHTML=SHOWN.map((k,i)=>{const c=CATS.find(x=>x.k===k);const item
  <div class="more"><button class="rbtn" data-cat="${k}">${voirTous(k,c,items.length)} →</button></div></div></section>`}).join("");
 }
 
-let LIM=24,LIMK="";
+// Affiche une longue liste sans bloquer la page : les 48 premiers tout de suite, la suite par petits paquets
+function remplir(el,list){
+  const html=list.map(card),cle=html.join("");if(el.__cle===cle)return;el.__cle=cle;const jeton=el.__jeton={};
+  el.innerHTML=html.slice(0,48).join("");let i=48;
+  const suite=()=>{if(el.__jeton!==jeton||i>=html.length)return;el.insertAdjacentHTML("beforeend",html.slice(i,i+60).join(""));i+=60;setTimeout(suite,30)};
+  if(i<html.length)setTimeout(suite,30)}
+function renderTous(all){$("tous").hidden=!all||!P.length;if(!all||!P.length)return;
+  $("tousTitre").textContent=`Tous nos produits (${P.length})`;remplir($("gTous"),[...P.filter(p=>p.v),...P.filter(p=>!p.v)])}
 function renderVedette(){
   const norm=x=>(x||"").trim().toLowerCase();
   let list=P.filter(p=>(brand==="Tout"||norm(p.b)===norm(brand))&&(!filterCat||p.c.includes(filterCat))&&(!q||(p.b+" "+p.n).toLowerCase().includes(q)));
   if(brand==="Tout"&&!filterCat&&!q){list=[...list.filter(p=>p.v),...list.filter(p=>!p.v)];}
   const all=brand==="Tout"&&!filterCat&&!q&&!showAll;
-  if(all){list=[...list.filter(p=>p.v),...melange(list.filter(p=>!p.v))].slice(0,8);VUS=new Set(list.map(p=>p.id));}
-  $("tbar").hidden=all;let total=list.length,plus=false;
+  if(all){list=list.slice(0,8); /* vedettes cochées, puis derniers ajouts */VUS=new Set(list.map(p=>p.id));}
+  $("tbar").hidden=all;let total=list.length;
   if(!all){const bud=$("tbudget").value,so=$("tsort").value;
     if(bud){const [a,b]=bud.split("-").map(Number);list=list.filter(p=>p.p>=a&&(!b||p.p<=b))}
     if(so==="asc")list=[...list].sort((x,y)=>x.p-y.p);else if(so==="desc")list=[...list].sort((x,y)=>y.p-x.p);
     else if(so==="promo")list=[...list].sort((x,y)=>(y.o?1-y.p/y.o:0)-(x.o?1-x.p/x.o:0));
-    total=list.length;const key=[brand,filterCat,q,showAll,bud,so].join("|");if(key!==LIMK){LIMK=key;LIM=24}
-    plus=total>LIM;list=list.slice(0,LIM);$("tcount").textContent=total+" produit"+(total>1?"s":"")}
-  $("moreWrap").hidden=!plus;
+    total=list.length;$("tcount").textContent=total+" produit"+(total>1?"s":"")}
+  renderTous(all);
   $("vTitle").textContent=filterCat?CATS.find(c=>c.k===filterCat).n:q?`Résultats pour « ${q} »`:brand!=="Tout"?brand:showAll?`Toute la boutique (${total})`:"Produits en vedette";
   $("seeAllWrap").hidden=!all;
   $("reset").hidden=all;
   // Filtre actif : on cache les rayons pour ne montrer que les produits choisis
   $("rayons").hidden=!all;
-  $("gVedette").innerHTML=list.length?list.map(card).join(""):(P.length?'<p class="empty">Aucun produit ne correspond. Essayez une autre marque ou un autre mot.</p>':(window.__prets?'<p class="empty">Les produits arrivent bientôt.</p>':'<article class="card sk"><div class="pic"></div><i></i><i class="s"></i></article>'.repeat(8)));
+  if(list.length)remplir($("gVedette"),list);else{$("gVedette").__cle=$("gVedette").__jeton=null;$("gVedette").innerHTML=(P.length?'<p class="empty">Aucun produit ne correspond. Essayez une autre marque ou un autre mot.</p>':(window.__prets?'<p class="empty">Les produits arrivent bientôt.</p>':'<article class="card sk"><div class="pic"></div><i></i><i class="s"></i></article>'.repeat(8)));}
 }
 function goVedette(){document.getElementById("vedette").scrollIntoView({behavior:"smooth"})}
 $("brands").onclick=e=>{const b=e.target.closest("button");if(!b||b.dataset.cat)return;brand=brand===b.dataset.b?"Tout":b.dataset.b;filterCat=null;showAll=false;
@@ -945,7 +956,7 @@ document.addEventListener("click",e=>{
   const inDd=e.target.closest(".dd");document.querySelectorAll(".dd").forEach(d=>{if(d!==inDd){d.querySelector(".dd-menu").hidden=true;d.querySelector(".ddb").setAttribute("aria-expanded","false")}});
 });
 $("reset").onclick=()=>{brand="Tout";filterCat=null;q="";showAll=false;$("q").value="";[...$("brands").querySelectorAll("[data-b]")].forEach(x=>x.setAttribute("aria-pressed",x.dataset.b==="Tout"));renderVedette()};
-$("tsort").onchange=$("tbudget").onchange=()=>renderVedette();$("moreBtn").onclick=()=>{LIM+=24;renderVedette()};
+$("tsort").onchange=$("tbudget").onchange=()=>renderVedette();
 $("q").oninput=e=>{q=e.target.value.trim().toLowerCase();renderVedette();clearTimeout(window.__sq);if(q.length>1)window.__sq=setTimeout(()=>px("Search",{search_string:q}),1500)};
 document.querySelectorAll(".ddb").forEach(bt=>bt.onclick=()=>{const m=$(bt.getAttribute("aria-controls"));m.hidden=!m.hidden;bt.setAttribute("aria-expanded",!m.hidden)});
 $("burger").onclick=()=>{const o=$("nav").classList.toggle("open");$("burger").setAttribute("aria-expanded",o)};
@@ -1150,6 +1161,7 @@ function fusion(){
     if(l&&l.d&&l.d.trim()&&!(m.d&&m.d.trim()))x.d=l.d;
     return x});
   P=[...vus.filter(p=>!p.h),...LIVE.filter(p=>!ids.has(p.id)&&!noms.has(normN(p.n))).map(p=>{const ph=photosDe(p);return ph&&ph.length>(p.imgs||[]).length?{...p,imgs:ph,img:ph[0]}:p})];
+  P.sort((a,b)=>(b.t||"")<(a.t||"")?-1:(b.t||"")>(a.t||"")?1:0); // derniers ajouts en premier
   if(mineOk&&liveOk)for(const id of Object.keys(cart))if(!cp(id))delete cart[id];
   // Les PC avec carte graphique NVIDIA RTX/GTX apparaissent aussi dans « Gaming »
   P.forEach(p=>{if(/\b(rtx|gtx)\b/i.test(p.n)&&!p.c.includes("gaming"))p.c=[...p.c,"gaming"]});
@@ -1189,28 +1201,44 @@ if(window.__pre)window.__pre.then(r=>{if(!r||!ficheAuto)return;const id=window._
 const DOCS="https://firestore.googleapis.com/v1/projects/flashboutique-6c/databases/(default)/documents/produits";
 const champs=d=>fv({mapValue:{fields:d.fields||{}}}),idDoc=d=>decodeURIComponent(String(d.name).split("/").pop());
 const CONNUS=new Map(); // id → produit complet
+let SNAP=null; // informations de la liste légère : date et nombre de produits
+// Ne demande à la base que ce qui a changé depuis la liste (1 ou 2 lectures au lieu d'une par produit)
+async function changements(){
+  if(!SNAP||!SNAP.rapide)return null;
+  const poste=async(a,corps)=>{const r=await fetch(DOCS.replace(/\/produits$/,":"+a),{method:"POST",body:JSON.stringify(corps)});if(!r.ok)throw new Error("HTTP "+r.status);return r.json()};
+  const de=[{collectionId:"produits"}];
+  const [l,n]=await Promise.all([
+    poste("runQuery",{structuredQuery:{from:de,select:{fields:CHAMPS.map(k=>({fieldPath:k}))},where:{fieldFilter:{field:{fieldPath:"maj"},op:"GREATER_THAN",value:{timestampValue:SNAP.depuis}}}}}),
+    poste("runAggregationQuery",{structuredAggregationQuery:{structuredQuery:{from:de},aggregations:[{alias:"n",count:{}}]}})]);
+  const docs=l.map(x=>x.document).filter(Boolean),total=+n[0].result.aggregateFields.n.integerValue;
+  const ajouts=docs.filter(d=>d.createTime>SNAP.depuis).length;
+  return total===SNAP.total+ajouts?docs:null; // un produit a été supprimé : on relit toute la liste
+}
+const CHAMPS=["nom","marque","prix","ancienPrix","categories","vedette","etat","masque"];
 async function chargerMine(){
-  const docs=[];let jeton="";
-  do{
-    const r=await fetch(DOCS+"?pageSize=300"+["nom","marque","prix","ancienPrix","categories","vedette","etat","masque"].map(k=>"&mask.fieldPaths="+k).join("")+(jeton?"&pageToken="+encodeURIComponent(jeton):""));
+  const diff=await changements().catch(e=>{console.warn("Vérification rapide impossible",e);return null});
+  const docs=diff||[];let jeton="";
+  if(!diff)do{
+    const r=await fetch(DOCS+"?pageSize=300"+CHAMPS.map(k=>"&mask.fieldPaths="+k).join("")+(jeton?"&pageToken="+encodeURIComponent(jeton):""));
     if(!r.ok)throw new Error("Base : HTTP "+r.status);
     const j=await r.json();docs.push(...(j.documents||[]));jeton=j.nextPageToken||"";
   }while(jeton);
   const neufs=[];
-  MINE=docs.map(d=>{const id=idDoc(d),k=CONNUS.get(id);if(k&&k.u===d.updateTime)return k;
-    const l=deMoi(id,champs(d));if(!l.h)neufs.push(d);
+  const lus=docs.map(d=>{const id=idDoc(d),k=CONNUS.get(id);if(k&&k.u===d.updateTime)return k;
+    const l={...deMoi(id,champs(d)),t:d.createTime};if(!l.h)neufs.push(d);
     return k?{...k,b:l.b,n:l.n,p:l.p,o:l.o,c:l.c,v:l.v,r:l.r,h:l.h,u:""}:l});
+  if(diff){const ids=new Set(lus.map(p=>p.id));MINE=[...SNAP.mine.filter(p=>!ids.has(p.id)),...lus]}else MINE=lus;
   mineGood=mineOk=true;fusion();
   // Produits ajoutés ou modifiés depuis la dernière liste : on va chercher leurs photos, 4 à la fois
   let n=0;const suite=async()=>{while(neufs.length){const d=neufs.shift(),id=idDoc(d);
-    try{const r=await fetch(DOCS+"/"+encodeURIComponent(id));if(!r.ok)continue;const j=await r.json(),p={...deMoi(id,champs(j)),u:j.updateTime};
+    try{const r=await fetch(DOCS+"/"+encodeURIComponent(id));if(!r.ok)continue;const j=await r.json(),p={...deMoi(id,champs(j)),u:j.updateTime,t:j.createTime};
       CONNUS.set(id,p);MINE=MINE.map(m=>m.id===id?p:m);n++}catch(e){console.warn("Produit non chargé",id,e)}}};
   await Promise.all([suite(),suite(),suite(),suite()]);if(n)fusion();
 }
 const verifier=()=>chargerMine().catch(e=>{console.warn("Vérification de la base impossible",e);mineOk=true;fusion()});
 (window.__snap||Promise.resolve(null)).then(j=>{
   if(j&&Array.isArray(j.mine)){
-    j.mine.forEach(p=>CONNUS.set(p.id,p));
+    SNAP=j;j.mine.forEach(p=>CONNUS.set(p.id,p));
     if(!mineGood)MINE=j.mine;
     if(!liveGood&&Array.isArray(j.woo)&&j.woo.length)LIVE=j.woo.map(deWoo).filter(p=>p.n&&p.p);
     fusion();
